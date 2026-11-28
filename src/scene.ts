@@ -1,3 +1,5 @@
+import type { State, Point } from "./game.js";
+type Pick = {id:string;x?:never;y?:never}|(Point & {id?:never});
 import * as THREE from "three";
 import { NODES, SIZE, level } from "./game.js";
 const colors = {
@@ -10,7 +12,7 @@ const colors = {
   leaf2: 0x487c57,
   water: 0x528e96,
 };
-export function createScene(host, onClick, onHover) {
+export function createScene(host:HTMLElement,onClick:(pick:Pick)=>void,onHover:(id:string|null)=>void) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xb9d0c4);
   scene.fog = new THREE.Fog(0xb9d0c4, 65, 120);
@@ -48,20 +50,20 @@ export function createScene(host, onClick, onHover) {
   sun.shadow.bias = -0.001;
   sun.target.position.set(15, 0, 14);
   scene.add(sun, sun.target);
-  const matCache = new Map();
-  function mat(c, rough = 1) {
+  const matCache = new Map<string,THREE.MeshStandardMaterial>();
+  function mat(c:number, rough = 1) {
     const k = c + ":" + rough;
     if (!matCache.has(k))
       matCache.set(
         k,
         new THREE.MeshStandardMaterial({ color: c, roughness: rough }),
       );
-    return matCache.get(k);
+    return matCache.get(k)!;
   }
   const boxGeo = new THREE.BoxGeometry(1, 1, 1),
     sphereGeo = new THREE.IcosahedronGeometry(1, 0),
     cylGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
-  function mesh(geo, color, x, y, z, sx = 1, sy = 1, sz = 1, parent = scene) {
+  function mesh(geo:THREE.BufferGeometry,color:number,x:number,y:number,z:number,sx=1,sy=1,sz=1,parent:THREE.Object3D=scene) {
     const m = new THREE.Mesh(geo, mat(color));
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
@@ -70,13 +72,13 @@ export function createScene(host, onClick, onHover) {
     parent.add(m);
     return m;
   }
-  function box(c, x, y, z, sx, sy, sz, p) {
+  function box(c:number,x:number,y:number,z:number,sx:number,sy:number,sz:number,p?:THREE.Object3D) {
     return mesh(boxGeo, c, x, y, z, sx, sy, sz, p);
   }
-  function rock(c, x, y, z, sx, sy, sz, p) {
+  function rock(c:number,x:number,y:number,z:number,sx:number,sy:number,sz:number,p?:THREE.Object3D) {
     return mesh(sphereGeo, c, x, y, z, sx, sy, sz, p);
   }
-  function cyl(c, x, y, z, r, h, p) {
+  function cyl(c:number,x:number,y:number,z:number,r:number,h:number,p?:THREE.Object3D) {
     return mesh(cylGeo, c, x, y, z, r, h, r, p);
   }
   const ground = box(colors.grass, 17.5, -0.45, 13.5, 36, 0.9, 28);
@@ -116,7 +118,7 @@ export function createScene(host, onClick, onHover) {
   for (let x = 12; x <= 20; x++) box(colors.sand, x, 0.025, 10, 1, 0.06, 2);
   for (let z = 15; z <= 23; z++) box(colors.sand, 11, 0.025, z, 1.2, 0.06, 1);
   for (let x = 27; x < 33; x++) box(0xb5ad85, x, 0.025, 14, 1, 0.07, 1.2);
-  function tree(x, z, scale = 1, p = scene, oak = false) {
+  function tree(x:number,z:number,scale=1,p:THREE.Object3D=scene,oak=false) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.scale.setScalar(scale);
@@ -145,7 +147,7 @@ export function createScene(host, onClick, onHover) {
     [2, 17, 0.6],
   ])
     tree(x, z, s);
-  function building(x, z, w, d, roofColor) {
+  function building(x:number,z:number,w:number,d:number,roofColor:number) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     scene.add(g);
@@ -203,7 +205,7 @@ export function createScene(host, onClick, onHover) {
     }
     box(0x8c7550, 28.5, 0.6, z, 1, 0.1, 0.12);
   }
-  function human(x, z, color = 0x556f80) {
+  function human(x:number,z:number,color = 0x556f80) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     cyl(color, 0, 0.65, 0, 0.22, 0.65, g);
@@ -214,11 +216,11 @@ export function createScene(host, onClick, onHover) {
     scene.add(g);
     return g;
   }
-  function label(text, x, y, z) {
+  function label(text:string,x:number,y:number,z:number) {
     const c = document.createElement("canvas");
     c.width = 512;
     c.height = 96;
-    const ctx = c.getContext("2d");
+    const ctx = c.getContext("2d")!;
     ctx.fillStyle = "rgba(21,45,42,.86)";
     ctx.roundRect(0, 5, 512, 80, 18);
     ctx.fill();
@@ -244,9 +246,9 @@ export function createScene(host, onClick, onHover) {
   label("GENERAL STORE", 19.5, 4.8, 7);
   label("EMBERWATER", 27, 1, 21);
   label("THE LOWLANDS", 31, 1.3, 6);
-  const objects = new Map(),
-    pickables = [],
-    hits = [];
+  const objects = new Map<string,THREE.Group>(),
+    pickables:THREE.Object3D[] = [],
+    hits:{sprite:THREE.Sprite;until:number}[] = [];
   let renderedTick = -1;
   for (const n of NODES) {
     let g = new THREE.Group();
@@ -351,7 +353,7 @@ export function createScene(host, onClick, onHover) {
     pointer = new THREE.Vector2();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
     hit = new THREE.Vector3();
-  function pick(e) {
+  function pick(e:MouseEvent):Pick|null {
     const r = renderer.domElement.getBoundingClientRect();
     pointer.set(
       ((e.clientX - r.left) / r.width) * 2 - 1,
@@ -362,10 +364,10 @@ export function createScene(host, onClick, onHover) {
       .intersectObjects(pickables, false)
       .find(
         (a) =>
-          a.object.parent.visible &&
-          objects.get(a.object.userData.nodeId)?.visible,
+          a.object.parent!.visible &&
+          objects.get(a.object.userData.nodeId!)?.visible,
       );
-    if (found) return { id: found.object.userData.nodeId };
+    if (found) return { id: found.object.userData.nodeId! };
     if (ray.ray.intersectPlane(groundPlane, hit))
       return { x: Math.round(hit.x), y: Math.round(hit.z) };
     return null;
@@ -405,14 +407,14 @@ export function createScene(host, onClick, onHover) {
   resize();
   return {
     renderer,
-    rotate: (dir) => {
+    rotate: (dir:number) => {
       angle += dir * 0.25;
     },
-    zoom: (dir) => {
+    zoom: (dir:number) => {
       zoom = THREE.MathUtils.clamp(zoom + dir * 0.15, 0.65, 1.6);
       resize();
     },
-    frame(s, dt, time) {
+    frame(s:State,dt:number,time:number) {
       player.position.x = THREE.MathUtils.damp(
         player.position.x,
         s.p.x,
@@ -438,7 +440,7 @@ export function createScene(host, onClick, onHover) {
       camera.lookAt(target);
       ring.position.set(player.position.x, 0.13, player.position.z);
       for (const n of NODES) {
-        const obj = objects.get(n.id),
+        const obj = objects.get(n.id)!,
           depleted = s.nodes[n.id].respawn > s.tick;
         obj.visible = !(n.hp && depleted);
         obj.scale.y = depleted && !n.hp ? 0.17 : 1;
@@ -452,7 +454,7 @@ export function createScene(host, onClick, onHover) {
       } else marker.visible = false;
       flame.visible = !!s.fire && s.fire.until > s.tick;
       if (flame.visible) {
-        flame.position.set(s.fire.x, 0, s.fire.y);
+        flame.position.set(s.fire!.x, 0, s.fire!.y);
         flame.scale.y = 1 + Math.sin(time * 10) * 0.1;
       }
       loot.visible = !!s.loot;
@@ -467,7 +469,7 @@ export function createScene(host, onClick, onHover) {
           const c = document.createElement("canvas");
           c.width = 96;
           c.height = 96;
-          const ctx = c.getContext("2d");
+          const ctx = c.getContext("2d")!;
           ctx.fillStyle = event.text === "0" ? "#46788a" : "#a54f40";
           ctx.beginPath();
           ctx.arc(48, 48, 35, 0, Math.PI * 2);

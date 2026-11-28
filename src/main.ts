@@ -1,3 +1,4 @@
+import type { State, ItemId, Skill, QuestId, Bag } from "./game.js";
 import "./style.css";
 import {
   createGame,
@@ -25,35 +26,35 @@ import {
   log,
 } from "./game.js";
 import { createScene } from "./scene.js";
-const $ = (s) => document.querySelector(s);
-let state,
+const $ = <T extends HTMLElement=HTMLElement>(s:string) => document.querySelector<T>(s)!;
+let saved:State|null|undefined,
   saveWarning = false;
 try {
-  state = restore(localStorage.getItem(SAVE_KEY));
+  saved = restore(localStorage.getItem(SAVE_KEY));
 } catch {
   saveWarning = true;
 }
-const hasSave = !!state;
-state ||= createGame();
+const hasSave = !!saved;
+let state:State=saved || createGame();
 let tab = "pack",
-  modal = null,
+  modal:string|null = null,
   started = false,
-  lastDialog = null,
+  lastDialog:State["dialog"] = null,
   lastLog = "",
   lastInventory = "",
   lastPanel = "",
   sound = false;
-const escape = (t) =>
+const escape = (t:unknown) =>
   String(t).replace(
     /[&<>"']/g,
     (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
+        c as "&"|"<"|">"|'"'|"'"
       ],
   );
 $("#app").innerHTML =
   `<header><div class="brand"><div class="crest">ᛟ</div><div><h1>Embervale</h1><p class="eyebrow">A small world. A long adventure.</p></div></div><div class="header-right"><span class="world-status"><i class="status-dot"></i> SOLO WORLD · 600 MS TICKS</span><a class="help-link" href="#" id="help-top">Field guide</a><a class="arcade" href="https://intrepion.github.io/">← Kata Arcade</a></div></header><main class="shell"><div class="subheader"><h2>The valley is yours.</h2><small>POINT. CLICK. FIND YOUR OWN PATH.</small></div><div class="layout"><section><div class="world-wrap"><div id="world"></div><div class="world-top"><div class="place"><strong id="region">Willowbank village</strong><small>EMBERWATER VALLEY · SINGLE PLAYER</small></div><div class="compass" title="Rotatable isometric camera">N ↑</div></div><div id="floats"></div><div id="hover"></div><div class="world-bottom"><div class="hint">Click the ground to walk. Click a tree, rock, creature or villager to interact.</div><div class="camera"><div class="camera-row"><button id="rotate-left" aria-label="Rotate camera left">↶</button><button id="rotate-right" aria-label="Rotate camera right">↷</button></div><div class="camera-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div></div></div></div><div class="toolbar"><div id="activity" class="activity">An adventure begins with a single step.</div><button id="run">Walk · 100%</button><button id="loot" hidden>Take loot</button><button id="campfire" hidden>Cook at fire</button><button id="stop">Stop</button><button id="pause">Pause</button></div><div class="log" role="log" aria-label="Adventure log"><div class="log-title">ADVENTURE LOG</div><div id="log-lines"></div></div></section><aside><section class="panel"><div class="panel-head"><h3>Adventurer</h3><small id="combat-level">Combat level 3</small></div><div class="vitals"><div class="meters"><div><div class="stat-line"><span>♥ Health</span><span id="hp-text"></span></div><div class="bar"><i id="hp-bar"></i></div></div><div><div class="stat-line"><span>ϟ Energy</span><span id="energy-text"></span></div><div class="bar energy"><i id="energy-bar"></i></div></div></div><div class="equip"><span>⚔ <strong id="weapon"></strong></span><span>⬡ <strong id="shield"></strong></span></div><div class="style-buttons"><button data-style="Attack">Accurate</button><button data-style="Strength">Aggressive</button><button data-style="Defence">Defensive</button></div></div></section><section class="panel"><nav class="tabs" aria-label="Adventurer panels"><button data-tab="pack" class="active">Backpack</button><button data-tab="skills">Skills</button><button data-tab="quests">Quests</button></nav><div id="tab-body" class="tab-body"></div></section><section class="panel"><div class="panel-head"><h3>Around the valley</h3><small>CLICK TO TRAVEL</small></div><div id="nearby" class="nearby"></div><div id="selected" class="selected-info"><strong>Make yourself at home</strong><p>Meet Elowen in the square, or try fishing beside the river.</p></div></section></aside></div><footer class="footer"><span>Inspired by Old School RuneScape. Original world & assets. <a href="#" id="about">Fidelity & credits</a></span><span id="save-status">Saves locally in this browser</span><div><button id="sound">Sound off</button> <button id="help">Help</button></div></footer></main><div id="overlay" hidden></div>`;
-let scene;
+let scene:ReturnType<typeof createScene>|undefined;
 try {
   scene = createScene(
     $("#world"),
@@ -62,12 +63,12 @@ try {
       if (p.id) {
         state.selected = p.id;
         interact(state, p.id);
-      } else walk(state, p.x, p.y);
+      } else walk(state, p.x!, p.y!);
       refresh();
     },
     (id) => {
       $("#hover").textContent = id
-        ? `${NODES.find((n) => n.id === id).action} · ${NODES.find((n) => n.id === id).name}`
+        ? `${NODES.find((n) => n.id === id)!.action} · ${NODES.find((n) => n.id === id)!.name}`
         : "";
     },
   );
@@ -89,7 +90,7 @@ function persist() {
 function beep() {
   if (!sound) return;
   try {
-    const ac = window._audio || (window._audio = new AudioContext());
+    const ac = (window as Window & {_audio?:AudioContext})._audio || ((window as Window & {_audio?:AudioContext})._audio = new AudioContext());
     const o = ac.createOscillator(),
       g = ac.createGain();
     o.connect(g);
@@ -102,7 +103,7 @@ function beep() {
     o.stop(ac.currentTime + 0.14);
   } catch {}
 }
-function show(title, html, type = "info") {
+function show(title:string,html:string,type = "info") {
   modal = type;
   $("#overlay").hidden = false;
   $("#overlay").innerHTML =
@@ -172,35 +173,35 @@ function about() {
   };
 }
 function bindDialog() {
-  if (["npc", "bank", "shop"].includes(modal)) {
+  if (["npc", "bank", "shop"].includes(modal!)) {
     const feedback = document.createElement("p");
     feedback.className = "muted";
     feedback.setAttribute("role", "status");
     feedback.textContent = state.logs.at(-1) || "";
     $(".dialog").append(feedback);
   }
-  document.querySelectorAll("[data-quest]").forEach(
+  document.querySelectorAll<HTMLElement>("[data-quest]").forEach(
     (b) =>
       (b.onclick = () => {
-        quest(state, b.dataset.quest);
+        quest(state, b.dataset.quest as QuestId);
         renderDialog("npc");
         refresh();
         persist();
       }),
   );
-  document.querySelectorAll("[data-deposit]").forEach(
+  document.querySelectorAll<HTMLElement>("[data-deposit]").forEach(
     (b) =>
       (b.onclick = () => {
-        transfer(state, b.dataset.deposit, true);
+        transfer(state, b.dataset.deposit as ItemId, true);
         renderDialog("bank");
         refresh();
         persist();
       }),
   );
-  document.querySelectorAll("[data-withdraw]").forEach(
+  document.querySelectorAll<HTMLElement>("[data-withdraw]").forEach(
     (b) =>
       (b.onclick = () => {
-        transfer(state, b.dataset.withdraw, false);
+        transfer(state, b.dataset.withdraw as ItemId, false);
         renderDialog("bank");
         refresh();
         persist();
@@ -213,37 +214,37 @@ function bindDialog() {
       refresh();
       persist();
     };
-  document.querySelectorAll("[data-buy]").forEach(
+  document.querySelectorAll<HTMLElement>("[data-buy]").forEach(
     (b) =>
       (b.onclick = () => {
-        trade(state, b.dataset.buy, true);
+        trade(state, b.dataset.buy as ItemId, true);
         renderDialog("shop");
         refresh();
         persist();
       }),
   );
-  document.querySelectorAll("[data-sell]").forEach(
+  document.querySelectorAll<HTMLElement>("[data-sell]").forEach(
     (b) =>
       (b.onclick = () => {
-        trade(state, b.dataset.sell, false);
+        trade(state, b.dataset.sell as ItemId, false);
         renderDialog("shop");
         refresh();
         persist();
       }),
   );
 }
-function renderDialog(kind) {
+function renderDialog(kind:State["dialog"]) {
   state.dialog = kind;
   lastDialog = kind;
   if (kind === "npc") {
     show(
       "Warden Elowen",
-      `<p class="eyebrow">WARDEN OF WILLOWBANK</p><h2>Welcome, wanderer.</h2><p>“Good hands are always welcome here. Help at the hearth, learn the old forge, then see what lies beyond our bridge.”</p>${QUESTS.map((q) => `<div class="quest-item"><h4>${q.name}</h4><p>${q.brief}</p><p>${q.reward}</p><button data-quest="${q.id}" ${state.quests[q.id] === "done" ? "disabled" : ""}>${state.quests[q.id] === "done" ? "Completed ✓" : state.quests[q.id] === "active" ? "Complete quest" : "Accept quest"}</button></div>`).join("")}`,
+      `<p class="eyebrow">WARDEN OF WILLOWBANK</p><h2>Welcome, wanderer.</h2><p>“Good hands are always welcome here. Help at the hearth, learn the old forge, then see what lies beyond our bridge.”</p>${QUESTS.map((q) => `<div class="quest-item"><h4>${q.name}</h4><p>${q.brief}</p><p>${q.reward}</p><button data-quest="${q.id}" ${state.quests[q.id as QuestId] === "done" ? "disabled" : ""}>${state.quests[q.id as QuestId] === "done" ? "Completed ✓" : state.quests[q.id as QuestId] === "active" ? "Complete quest" : "Accept quest"}</button></div>`).join("")}`,
       "npc",
     );
   }
   if (kind === "bank") {
-    const rows = (bag, attr) =>
+    const rows = (bag:Bag,attr:string) =>
       [...new Set(state[bag].map((v) => v.id))]
         .map(
           (id) =>
@@ -259,7 +260,7 @@ function renderDialog(kind) {
   if (kind === "shop") {
     show(
       "Merrin’s general store",
-      `<p class="eyebrow">MERRIN’S GENERAL STORE</p><h2>Something for the road?</h2><p>You carry <b>${count(state, "coins")} coins</b>. Shops use fixed local prices in this valley.</p><h3>Buy supplies</h3><div class="trade-list">${["axe", "pickaxe", "net", "tinderbox", "hammer", "sword", "shield", "shrimp"].map((id) => `<div class="trade-row"><span>${ITEMS[id].icon} ${ITEMS[id].name}</span><button data-buy="${id}">Buy · ${ITEMS[id].value * 2}</button></div>`).join("")}</div><h3>Sell from backpack</h3><div class="trade-list">${[
+      `<p class="eyebrow">MERRIN’S GENERAL STORE</p><h2>Something for the road?</h2><p>You carry <b>${count(state, "coins")} coins</b>. Shops use fixed local prices in this valley.</p><h3>Buy supplies</h3><div class="trade-list">${(["axe", "pickaxe", "net", "tinderbox", "hammer", "sword", "shield", "shrimp"] as const).map((id) => `<div class="trade-row"><span>${ITEMS[id].icon} ${ITEMS[id].name}</span><button data-buy="${id}">Buy · ${ITEMS[id].value * 2}</button></div>`).join("")}</div><h3>Sell from backpack</h3><div class="trade-list">${[
         ...new Set(state.inventory.map((v) => v.id)),
       ]
         .filter((id) => id !== "coins" && id !== "token")
@@ -306,16 +307,16 @@ function refresh() {
     : state.path.length
       ? `Walking · ${state.path.length} tiles to go`
       : state.action
-        ? `${NODES.find((n) => n.id === state.action.id)?.action || "Cooking"} · ${NODES.find((n) => n.id === state.action.id)?.name || "campfire"}`
+        ? `${NODES.find((n) => n.id === state.action!.id)?.action || "Cooking"} · ${NODES.find((n) => n.id === state.action!.id)?.name || "campfire"}`
         : "Choose your next adventure.";
-  $("#activity").dataset.x = state.p.x;
-  $("#activity").dataset.y = state.p.y;
-  $("#activity").dataset.tick = state.tick;
+  $("#activity").dataset.x = state.p.x as unknown as string;
+  $("#activity").dataset.y = state.p.y as unknown as string;
+  $("#activity").dataset.tick = state.tick as unknown as string;
   $("#activity").dataset.action = state.action?.id || "";
   $("#loot").hidden = !state.loot;
   $("#campfire").hidden = !(state.fire && state.fire.until > state.tick);
   document
-    .querySelectorAll("[data-style]")
+    .querySelectorAll<HTMLElement>("[data-style]")
     .forEach((b) =>
       b.classList.toggle("active", b.dataset.style === state.style),
     );
@@ -357,14 +358,14 @@ function refresh() {
       $("#tab-body").innerHTML =
         QUESTS.map(
           (q) =>
-            `<div class="quest-item"><span class="badge ${state.quests[q.id] === "done" ? "done" : ""}">${state.quests[q.id] === "done" ? "COMPLETE" : state.quests[q.id] === "active" ? "IN PROGRESS" : "NOT STARTED"}</span><h4>${q.name}</h4><p>${q.brief}${q.kills ? ` (${state.kills}/3)` : ""}</p></div>`,
+            `<div class="quest-item"><span class="badge ${state.quests[q.id as QuestId] === "done" ? "done" : ""}">${state.quests[q.id as QuestId] === "done" ? "COMPLETE" : state.quests[q.id as QuestId] === "active" ? "IN PROGRESS" : "NOT STARTED"}</span><h4>${q.name}</h4><p>${q.brief}${q.kills ? ` (${state.kills}/3)` : ""}</p></div>`,
         ).join("") +
         '<p class="inventory-caption">Talk to Warden Elowen to start and turn in quests.</p>';
-    document.querySelectorAll("[data-item]").forEach(
+    document.querySelectorAll<HTMLElement>("[data-item]").forEach(
       (b) =>
         (b.onclick = (e) => {
           if (!started || modal || state.paused) return;
-          const i = +b.dataset.item;
+          const i =  +b.dataset.item!;
           if (e.shiftKey) {
             const item = state.inventory.splice(i, 1)[0];
             log(state, `You drop ${ITEMS[item.id].name.toLowerCase()}.`);
@@ -416,28 +417,28 @@ $("#nearby").innerHTML = NODES.filter(
       `<button data-node="${n.id}">${n.name}<span>${n.action}</span></button>`,
   )
   .join("");
-document.querySelectorAll("[data-node]").forEach(
+document.querySelectorAll<HTMLElement>("[data-node]").forEach(
   (b) =>
     (b.onclick = () => {
       if (!started || modal || state.paused) return;
-      interact(state, b.dataset.node);
+      interact(state, b.dataset.node!);
       refresh();
     }),
 );
-document.querySelectorAll("[data-tab]").forEach(
+document.querySelectorAll<HTMLElement>("[data-tab]").forEach(
   (b) =>
     (b.onclick = () => {
-      tab = b.dataset.tab;
+      tab = b.dataset.tab!;
       document
-        .querySelectorAll("[data-tab]")
+        .querySelectorAll<HTMLElement>("[data-tab]")
         .forEach((x) => x.classList.toggle("active", x === b));
       refresh();
     }),
 );
-document.querySelectorAll("[data-style]").forEach(
+document.querySelectorAll<HTMLElement>("[data-style]").forEach(
   (b) =>
     (b.onclick = () => {
-      state.style = b.dataset.style;
+      state.style = b.dataset.style as Skill;
       refresh();
       persist();
     }),
@@ -504,11 +505,11 @@ $("#pause").onclick = pause;
 document.addEventListener("keydown", (e) => {
   if (e.key === "Tab" && modal) {
     const focusable = [
-      ...$("#overlay").querySelectorAll("button:not(:disabled),a"),
+      ...$("#overlay").querySelectorAll<HTMLElement>("button:not(:disabled),a"),
     ];
     if (e.shiftKey && document.activeElement === focusable[0]) {
       e.preventDefault();
-      focusable.at(-1).focus();
+      focusable.at(-1)!.focus();
     } else if (!e.shiftKey && document.activeElement === focusable.at(-1)) {
       e.preventDefault();
       focusable[0].focus();
@@ -531,7 +532,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (
     e.code === "Space" &&
-    !["BUTTON", "A"].includes(document.activeElement?.tagName)
+    !["BUTTON", "A"].includes(document.activeElement?.tagName!)
   ) {
     e.preventDefault();
     stop(state);
@@ -544,7 +545,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("beforeunload", persist);
 let prev = performance.now(),
   acc = 0;
-function frame(now) {
+function frame(now:number) {
   const dt = Math.min(0.1, (now - prev) / 1000);
   prev = now;
   if (started && !modal && !state.paused) {
