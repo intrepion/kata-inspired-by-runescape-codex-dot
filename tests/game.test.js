@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as g from "../src/game.js";
+import * as g from "../src/game.ts";
 const fresh = (seed = 1) => g.createGame(seed);
 const act = (s, id) => {
   const n = g.NODES.find((n) => n.id === id);

@@ -13,19 +13,19 @@ export const SKILLS = [
   "Mining",
   "Smithing",
   "Prayer",
-];
+] as const;
 export const XP = [0];
 let xpSum = 0;
 for (let n = 1; n < 99; n++) {
   xpSum += Math.floor(n + 300 * 2 ** (n / 7));
   XP.push(Math.floor(xpSum / 4));
 }
-export const level = (xp) => {
+export const level = (xp:number) => {
   let l = 1;
   while (l < 99 && xp >= XP[l]) l++;
   return l;
 };
-export const ITEMS = {
+export const ITEMS:Record<ItemId,ItemDetails> = {
   axe: { name: "Bronze axe", icon: "🪓", value: 16, tool: true },
   pickaxe: { name: "Bronze pickaxe", icon: "⛏", value: 10, tool: true },
   hammer: { name: "Hammer", icon: "⚒", value: 1, tool: true },
@@ -282,7 +282,28 @@ export const QUESTS = [
     kills: 3,
   },
 ];
-export function createGame(seed = Date.now()) {
+export type Point = {x:number;y:number};
+export type Bag = 'inventory'|'bank';
+export type Skill = (typeof SKILLS)[number];
+export type ItemId = 'axe'|'pickaxe'|'hammer'|'net'|'tinderbox'|'coins'|'logs'|'oak'|'copper'|'tin'|'bar'|'raw'|'shrimp'|'burnt'|'bones'|'dagger'|'sword'|'shield'|'token';
+type ItemStack = {id:ItemId;qty:number};
+type ItemDetails = {name:string;icon:string;value:number;tool?:boolean;stack?:boolean;weapon?:number;attack?:number;strength?:number;defence?:number;heal?:number};
+export type Location = (typeof NODES)[number];
+export type QuestId = 'hearth'|'forge'|'watch';
+type Dialog = Location['kind'] | null;
+export interface State {
+ version:number;seed:number;tick:number;
+ p:Point & {hp:number;energy:number;run:boolean;prayer:number};
+ skills:Record<Skill,number>;inventory:ItemStack[];bank:ItemStack[];
+ equipment:{weapon:ItemId;shield:ItemId|null};style:Skill;
+ path:Point[];action:{id:string;wait:number}|null;selected:string|null;
+ nodes:Record<string,{hp:number;respawn:number;activeUntil?:number|null}>;
+ quests:Partial<Record<QuestId,'active'|'done'>>;kills:number;crafted:number;
+ logs:string[];events:(Point & {kind:'xp'|'hit'|'hurt';text:string})[];
+ dialog:Dialog;paused:boolean;savedAt:string|null;
+ fire?:Point & {until:number};loot?:Point & {items:ItemStack[]}|null;eatAfter?:number;
+}
+export function createGame(seed = Date.now()):State {
   return {
     version: 1,
     seed: seed >>> 0,
@@ -290,7 +311,7 @@ export function createGame(seed = Date.now()) {
     p: { x: 16, y: 17, hp: 10, energy: 100, run: false, prayer: 1 },
     skills: Object.fromEntries(
       SKILLS.map((k) => [k, k === "Hitpoints" ? 1154 : 0]),
-    ),
+    ) as State['skills'],
     inventory: [
       { id: "axe", qty: 1 },
       { id: "pickaxe", qty: 1 },
@@ -320,7 +341,7 @@ export function createGame(seed = Date.now()) {
     savedAt: null,
   };
 }
-export function random(s) {
+export function random(s:State) {
   let x = s.seed || 123456789;
   x ^= x << 13;
   x ^= x >>> 17;
@@ -328,9 +349,9 @@ export function random(s) {
   s.seed = x >>> 0;
   return s.seed / 4294967296;
 }
-export const count = (s, id, bag = "inventory") =>
+export const count = (s:State,id:ItemId,bag:Bag = "inventory") =>
   s[bag].filter((v) => v.id === id).reduce((a, v) => a + v.qty, 0);
-export function add(s, id, qty = 1, bag = "inventory") {
+export function add(s:State,id:ItemId,qty = 1,bag:Bag = "inventory") {
   if (
     !Object.hasOwn(ITEMS, id) ||
     !Number.isSafeInteger(qty) ||
@@ -339,7 +360,7 @@ export function add(s, id, qty = 1, bag = "inventory") {
   )
     return false;
   const list = s[bag],
-    stack = bag === "bank" || ITEMS[id].stack;
+    stack = bag === "bank" || (ITEMS[id] as ItemDetails).stack;
   const existing = stack && list.find((v) => v.id === id);
   if (
     bag === "inventory" &&
@@ -351,7 +372,7 @@ export function add(s, id, qty = 1, bag = "inventory") {
   else for (let n = 0; n < qty; n++) list.push({ id, qty: 1 });
   return true;
 }
-export function remove(s, id, qty = 1, bag = "inventory") {
+export function remove(s:State,id:ItemId,qty = 1,bag:Bag = "inventory") {
   if (
     !Object.hasOwn(ITEMS, id) ||
     !Number.isSafeInteger(qty) ||
@@ -370,11 +391,11 @@ export function remove(s, id, qty = 1, bag = "inventory") {
   }
   return true;
 }
-export function log(s, msg) {
+export function log(s:State,msg:string) {
   s.logs.push(msg);
   s.logs = s.logs.slice(-40);
 }
-export function gain(s, skill, amount) {
+export function gain(s:State,skill:Skill,amount:number) {
   const before = level(s.skills[skill]);
   s.skills[skill] += amount;
   s.events.push({
@@ -389,7 +410,7 @@ export function gain(s, skill, amount) {
     if (skill === "Hitpoints") s.p.hp += after - before;
   }
 }
-export function walkable(x, y) {
+export function walkable(x:number,y:number) {
   return (
     x >= 1 &&
     y >= 1 &&
@@ -400,13 +421,13 @@ export function walkable(x, y) {
     !(x >= 18 && x <= 21 && y >= 6 && y <= 8)
   );
 }
-export function route(s, tx, ty, adjacent = false) {
+export function route(s:State,tx:number,ty:number,adjacent = false) {
   tx = Math.round(tx);
   ty = Math.round(ty);
-  const start = [s.p.x, s.p.y],
+  const start:[number,number] = [s.p.x, s.p.y],
     queue = [start],
-    seen = new Map([[start.join(","), null]]);
-  let end = null;
+    seen = new Map<string,[number,number]|null>([[start.join(","), null]]);
+  let end:[number,number]|null = null;
   for (let q = 0; q < queue.length; q++) {
     const p = queue[q];
     if (
@@ -427,7 +448,7 @@ export function route(s, tx, ty, adjacent = false) {
       [1, -1],
       [-1, -1],
     ]) {
-      const n = [p[0] + dx, p[1] + dy],
+      const n:[number,number] = [p[0] + dx, p[1] + dy],
         key = n.join(",");
       if (
         !walkable(...n) ||
@@ -441,13 +462,13 @@ export function route(s, tx, ty, adjacent = false) {
   }
   if (!end) return null;
   const path = [];
-  while (end.join(",") !== start.join(",")) {
-    path.unshift({ x: end[0], y: end[1] });
-    end = seen.get(end.join(","));
+  while (end!.join(",") !== start.join(",")) {
+    path.unshift({ x: end![0], y: end![1] });
+    end = seen.get(end!.join(","))!;
   }
   return path;
 }
-export function walk(s, x, y) {
+export function walk(s:State,x:number,y:number) {
   const p = route(s, x, y);
   if (!p) {
     log(s, "You cannot reach that tile. Try the bridge.");
@@ -458,7 +479,7 @@ export function walk(s, x, y) {
   s.dialog = null;
   return true;
 }
-export function interact(s, id) {
+export function interact(s:State,id:string) {
   const n = NODES.find((n) => n.id === id);
   if (!n) return false;
   s.selected = id;
@@ -476,18 +497,18 @@ export function interact(s, id) {
   s.dialog = null;
   return true;
 }
-export function stop(s) {
+export function stop(s:State) {
   s.action = null;
   s.path = [];
   s.dialog = null;
 }
-function needs(s, id) {
+function needs(s:State,id:ItemId) {
   if (count(s, id)) return true;
   log(s, `You need ${ITEMS[id].name.toLowerCase()} in your backpack.`);
   s.action = null;
   return false;
 }
-function produce(s, id, skill, xp) {
+function produce(s:State,id:ItemId,skill:Skill,xp:number) {
   if (!add(s, id)) {
     log(s, "Your backpack is full. Bank or sell some items.");
     s.action = null;
@@ -497,7 +518,7 @@ function produce(s, id, skill, xp) {
   log(s, `You receive ${ITEMS[id].name.toLowerCase()}.`);
   return true;
 }
-export function useItem(s, index) {
+export function useItem(s:State,index:number) {
   const v = s.inventory[index];
   if (!v) return;
   const item = ITEMS[v.id];
@@ -542,7 +563,7 @@ export function useItem(s, index) {
       `${item.name}: ${item.tool ? "carry this tool to use its activity." : "take it to the right workshop, bank, or shop."}`,
     );
 }
-export function transfer(s, id, toBank = true) {
+export function transfer(s:State,id:ItemId,toBank = true) {
   if (s.dialog !== "bank") return false;
   const from = toBank ? "inventory" : "bank",
     to = toBank ? "bank" : "inventory";
@@ -550,7 +571,7 @@ export function transfer(s, id, toBank = true) {
   remove(s, id, 1, from);
   return true;
 }
-export function depositAll(s) {
+export function depositAll(s:State) {
   if (s.dialog !== "bank") return;
   for (const v of [...s.inventory]) {
     add(s, v.id, v.qty, "bank");
@@ -558,7 +579,7 @@ export function depositAll(s) {
   s.inventory = [];
   log(s, "All backpack items are safely banked.");
 }
-export function trade(s, id, buy = true) {
+export function trade(s:State,id:ItemId,buy = true) {
   if (
     s.dialog !== "shop" ||
     !Object.hasOwn(ITEMS, id) ||
@@ -595,7 +616,7 @@ export function trade(s, id, buy = true) {
   );
   return true;
 }
-export function quest(s, id) {
+export function quest(s:State,id:QuestId) {
   const q = QUESTS.find((q) => q.id === id);
   if (!q || s.dialog !== "npc") return false;
   const status = s.quests[id];
@@ -607,14 +628,14 @@ export function quest(s, id) {
   if (status === "done") return false;
   if (
     (q.items &&
-      !Object.entries(q.items).every(([id, n]) => count(s, id) >= n)) ||
+      !Object.entries(q.items).every(([id, n]) => count(s, id as ItemId) >= n)) ||
     (q.crafted && !s.crafted) ||
     (q.kills && s.kills < q.kills)
   ) {
     log(s, "The task is not finished yet. Check your quest journal.");
     return false;
   }
-  if (q.items) for (const [id, n] of Object.entries(q.items)) remove(s, id, n);
+  if (q.items) for (const [id, n] of Object.entries(q.items)) remove(s, id as ItemId, n);
   s.quests[id] = "done";
   const reward = id === "hearth" ? 75 : id === "forge" ? 100 : 150;
   if (!add(s, "coins", reward)) add(s, "coins", reward, "bank");
@@ -635,7 +656,7 @@ export const SHRIMP_COOK_CHANCE = [
   188, 192, 196, 200, 203, 207, 211, 215, 219, 223, 227, 231, 235, 239, 243,
   247, 250, 254, 256,
 ];
-export function cook(s) {
+export function cook(s:State) {
   if (!count(s, "raw")) {
     log(s, "You have no raw shrimps.");
     s.action = null;
@@ -655,7 +676,7 @@ export function cook(s) {
     log(s, "You accidentally burn the shrimps.");
   }
 }
-export function tick(s) {
+export function tick(s:State) {
   if (s.paused) return;
   s.tick++;
   s.events = [];
@@ -665,7 +686,7 @@ export function tick(s) {
   if (s.path.length) {
     const steps = s.p.run && s.p.energy >= 1 ? 2 : 1;
     for (let i = 0; i < steps && s.path.length; i++) {
-      const p = s.path.shift();
+      const p = s.path.shift()!;
       s.p.x = p.x;
       s.p.y = p.y;
     }
@@ -842,7 +863,7 @@ export function tick(s) {
     const pdef =
         level(s.skills.Defence) +
         8 +
-        (ITEMS[s.equipment.shield]?.defence || 0) +
+        (ITEMS[s.equipment.shield!]?.defence || 0) +
         (s.style === "Defence" ? 3 : 0),
       hit =
         random(s) < n.attack / (n.attack + pdef)
@@ -864,7 +885,7 @@ export function tick(s) {
     }
   }
 }
-export function takeLoot(s) {
+export function takeLoot(s:State) {
   if (!s.loot) return;
   const p = route(s, s.loot.x, s.loot.y, true);
   if (p === null || p.length > 1) {
@@ -876,7 +897,7 @@ export function takeLoot(s) {
   if (!s.loot.items.length) s.loot = null;
   else log(s, "Backpack full. Make room for the remaining loot.");
 }
-export function save(s) {
+export function save(s:State) {
   const data = structuredClone(s);
   data.path = [];
   data.action = null;
@@ -886,9 +907,9 @@ export function save(s) {
   data.savedAt = new Date().toISOString();
   return JSON.stringify(data);
 }
-export function restore(raw) {
+export function restore(raw:string|null):State|null {
   try {
-    const v = JSON.parse(raw),
+    const v = JSON.parse(raw!) as State,
       s = createGame();
     if (
       !v ||
@@ -909,7 +930,7 @@ export function restore(raw) {
     for (const [name, bag] of [
       ["inventory", v.inventory],
       ["bank", v.bank],
-    ])
+    ] as const)
       for (const item of bag)
         if (
           !item ||
@@ -917,7 +938,7 @@ export function restore(raw) {
           !Number.isSafeInteger(item.qty) ||
           item.qty < 1 ||
           item.qty > 100000000 ||
-          (name === "inventory" && !ITEMS[item.id].stack && item.qty !== 1)
+          (name === "inventory" && !(ITEMS[item.id] as ItemDetails).stack && item.qty !== 1)
         )
           return null;
     if (
@@ -938,7 +959,7 @@ export function restore(raw) {
       v.seed > 4294967295
     )
       return null;
-    for (const key of ["kills", "crafted"])
+    for (const key of (["kills", "crafted"] as const))
       if (!Number.isSafeInteger(v[key]) || v[key] < 0) return null;
     // Copy only durable fields. Do not trust arbitrary save properties or timers.
     s.seed = v.seed;
@@ -946,7 +967,7 @@ export function restore(raw) {
     s.style = v.style;
     s.kills = v.kills;
     s.crafted = v.crafted;
-    s.skills = Object.fromEntries(SKILLS.map((k) => [k, v.skills[k]]));
+    s.skills = Object.fromEntries(SKILLS.map((k) => [k, v.skills[k]])) as State["skills"];
     s.inventory = v.inventory.map(({ id, qty }) => ({ id, qty }));
     s.bank = v.bank.map(({ id, qty }) => ({ id, qty }));
     s.equipment = { weapon: v.equipment.weapon, shield: v.equipment.shield };
@@ -967,8 +988,8 @@ export function restore(raw) {
     s.quests = Object.fromEntries(
       QUESTS.map((q) => [
         q.id,
-        ["active", "done"].includes(v.quests?.[q.id])
-          ? v.quests[q.id]
+        ["active", "done"].includes(v.quests?.[q.id as QuestId]!)
+          ? v.quests[q.id as QuestId]
           : undefined,
       ]).filter(([, v]) => v),
     );
