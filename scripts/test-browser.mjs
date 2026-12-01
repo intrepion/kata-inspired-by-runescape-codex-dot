@@ -77,11 +77,30 @@ try {
   await page.locator("#stop").click();
   await action("range");
   await waitText("You successfully cook some shrimps", 30000);
-  await page.waitForFunction(
-    () => !document.querySelector('[data-item-id="raw"]'),
-    null,
-    { timeout: 30000 },
-  );
+  // A range attempt consumes one raw shrimp every four 600 ms world ticks.
+  // Slow rendering can stretch world time; require progress per remaining item
+  // instead of using one fixed deadline for the entire variable-size catch.
+  const rawShrimp = page.locator('[data-item-id="raw"]');
+  let remaining = await rawShrimp.count();
+  const maxItemWait = 15000;
+  const deadline = performance.now() + Math.min(180000, remaining * maxItemWait);
+  while (remaining > 0) {
+    const budget = Math.min(maxItemWait, Math.ceil(deadline - performance.now()));
+    assert.ok(budget > 0, `Cooking did not finish; ${remaining} raw shrimp remain`);
+    try {
+      await page.waitForFunction(
+        (count) => document.querySelectorAll('[data-item-id="raw"]').length < count,
+        remaining,
+        { timeout: budget },
+      );
+    } catch (cause) {
+      const actual = await rawShrimp.count();
+      throw new Error(`Cooking stalled: ${actual} raw shrimp remain (previously ${remaining})`, { cause });
+    }
+    const next = await rawShrimp.count();
+    assert.ok(next < remaining, "Cooking must consume raw shrimp");
+    remaining = next;
+  }
   await action("tree1");
   await waitText("You receive logs", 40000);
   await page.locator("#stop").click();
