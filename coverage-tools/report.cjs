@@ -49,8 +49,11 @@ async function main(){
  const harness=read("scripts/browser-harness.mjs");
  A.equal(harness.split('from "playwright"').length,2);
  A.equal(harness.split("chromium.launch()").length,2);
+ A.equal(harness.split("deviceScaleFactor: 1").length,2);
  put("browser-harness.mjs",harness.replace('from "playwright"',"from "+JSON.stringify(pathToFileURL(path.join(path.dirname(pkg.resolve("playwright/package.json")),"index.mjs")).href))
-  .replace("chromium.launch()","chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})"));
+  .replace("chromium.launch()","chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})")
+  // Keep desktop CSS layout/locators but avoid excess software-GPU raster work.
+  .replace("deviceScaleFactor: 1","deviceScaleFactor: 0.5"));
  put("browser.mjs",read("coverage-tools/browser.mjs"));
  console.log(execute("browser.mjs",stage,210000));
  merge(input("browser.json"),keys);
