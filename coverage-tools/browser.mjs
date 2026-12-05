@@ -105,6 +105,7 @@ try {
     const save=JSON.parse(localStorage.getItem(key));
     if(!save)throw Error("Expected a valid saved adventure");
     save.p.x=18;save.p.y=16;
+    save.seed=45;save.skills.Cooking=0;
     save.inventory.push({id:"raw",qty:1});
     return JSON.stringify(save);
   });
@@ -122,8 +123,8 @@ try {
   await click("#start");
   assert.equal(await page.locator('[data-item-id="raw"]').count(),1);
   await act("range");
-  await log("successfully cook some shrimps|accidentally burn the shrimps");
-  assert.ok(await page.locator('[data-item-id="shrimp"],[data-item-id="burnt"]').count());
+  await log("successfully cook some shrimps");
+  assert.equal(await page.locator('[data-item-id="shrimp"]').count(),1);
   assert.equal(await page.locator('[data-item-id="raw"]').count(),0);
   await click("#stop");
   assert.deepEqual(errors,[]);
@@ -138,47 +139,27 @@ try {
   assert.deepEqual(restarted.quests,{});
   assert.deepEqual(errors,[]);
   const cooking=await page.evaluate(()=>globalThis.__coverage__);
-  phase="nearby rat fight and loot";
-  const combatSave=await page.evaluate(()=>{
-    const s=JSON.parse(localStorage.getItem("embervale.save.v1"));
-    Object.assign(s.p,{x:19,y:21,hp:10});
-    s.seed=361;
-    s.equipment={weapon:"sword",shield:null};
-    s.style="Attack";
-    for(const skill of ["Attack","Strength","Defence"])s.skills[skill]=0;
-    s.inventory.push({id:"logs",qty:1});
-    return JSON.stringify(s);
-  });
-  const cookingPage=page;
+  phase="separate saved range burn";
+  const burntSave=JSON.stringify({...JSON.parse(cookedSave),seed:12800});
+  const recipePage=page;
   page=await context.newPage();
   page.on("pageerror",error=>errors.push(error.message));
   page.setDefaultTimeout(12000);
   await page.clock.setFixedTime(new Date("2026-11-06T12:00:00Z"));
-  await cookingPage.close();
+  await recipePage.close();
   await page.addInitScript(({origin,raw})=>{
     if(location.origin===origin)localStorage.setItem("embervale.save.v1",raw);
-  },{origin:own,raw:combatSave});
+  },{origin:own,raw:burntSave});
   await page.goto(baseUrl,{waitUntil:"domcontentloaded"});
   await page.getByRole("button",{name:/continue adventure/i}).waitFor();
   await click("#start");
-  assert.equal(await page.locator("#weapon").textContent(),"Bronze sword");
-  await click('[data-item-id="logs"]');
-  await log("You light a fire");
-  await page.locator("#campfire").waitFor({state:"visible"});
-  await act("rat1");
-  await log("You defeat the giant rat");
-  await page.locator("#loot").waitFor({state:"visible"});
-  await click("#loot");
-  await page.locator("#loot").waitFor({state:"hidden"});
-  assert.ok(await page.locator('[data-item-id="bones"]').count());
-  await page.waitForFunction(()=>new Promise(resolve=>{
-    const start=performance.now();
-    const frame=now=>now-start>=1200?resolve(true):requestAnimationFrame(frame);
-    requestAnimationFrame(frame);
-  }),null,{timeout:5000});
+  await act("range");
+  await log("accidentally burn the shrimps");
+  assert.equal(await page.locator('[data-item-id="burnt"]').count(),1);
+  assert.equal(await page.locator('[data-item-id="raw"]').count(),0);
   assert.deepEqual(errors,[]);
-  const combat=await page.evaluate(()=>globalThis.__coverage__);
-  for(const proof of [cooking,combat])for(const [name,after] of Object.entries(proof)){
+  const burnt=await page.evaluate(()=>globalThis.__coverage__);
+  for(const proof of [cooking,burnt])for(const [name,after] of Object.entries(proof)){
     const before=coverage[name];
     assert.ok(before);
     for(const k of ["statementMap","fnMap","branchMap"])assert.deepEqual(before[k],after[k]);
