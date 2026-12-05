@@ -112,6 +112,19 @@ try {
   await page.locator('[data-tab="pack"]').click();
   console.log("Browser QA: gathering, cooking and firemaking passed");
   await action("rat1");
+  const activity = page.locator("#activity");
+  const combatState = () => activity.evaluate((el) => ({
+    action: el.dataset.action, tick: Number(el.dataset.tick),
+    x: Number(el.dataset.x), y: Number(el.dataset.y),
+    hp: document.querySelector("#hp-text")?.textContent,
+    log: document.querySelector("#log-lines")?.textContent,
+  }));
+  await page.waitForFunction(() => {
+    const log = document.querySelector("#log-lines")?.textContent ?? "";
+    return document.querySelector("#activity")?.getAttribute("data-action") === "rat1" || log.includes("You defeat the giant rat");
+  }, undefined, { timeout: 10000 }).catch(async (cause) => {
+    throw new Error("Rat interaction did not start: " + JSON.stringify(await combatState()), { cause });
+  });
   const combatStarted = Date.now();
   while (
     !(await page.locator("#log-lines").textContent()).includes(
@@ -122,7 +135,7 @@ try {
     if (Date.now() - combatStarted > 180000)
       throw Error(
         "Combat did not finish: " +
-          (await page.locator("#log-lines").textContent()),
+          JSON.stringify(await combatState()),
       );
     const hp = Number(
       (await page.locator("#hp-text").textContent()).split("/")[0],
