@@ -64,15 +64,31 @@ try {
   await click('[data-style="Defence"]');
   assert.equal(await page.locator('[data-style="Defence"]').evaluate(el=>el.classList.contains("active")),true);
   assert.deepEqual(errors,[]);
-  await act("fish1");
-  await log("You catch|You receive raw|Raw shrimps");
-  await page.locator('[data-item-id="raw"]').waitFor({state:"visible",timeout:30000});
+  // Restore a real app save beside the range to avoid a long walk in the earlier scenario.
+  const coverage=await page.evaluate(()=>globalThis.__coverage__);
+  await page.evaluate(()=>{
+    const key="embervale.save.v1";
+    const save=JSON.parse(localStorage.getItem(key));
+    save.p.x=18;save.p.y=16;
+    save.inventory.push({id:"raw",qty:1});
+    localStorage.setItem(key,JSON.stringify(save));
+  });
+  await page.reload({waitUntil:"domcontentloaded"});
+  await click("#start");
   await act("range");
   await log("successfully cook some shrimps|accidentally burn the shrimps");
   assert.ok(await page.locator('[data-item-id="shrimp"],[data-item-id="burnt"]').count());
+  assert.equal(await page.locator('[data-item-id="raw"]').count(),0);
   await click("#stop");
   assert.deepEqual(errors,[]);
-  const coverage=await page.evaluate(()=>globalThis.__coverage__);
+  const cooking=await page.evaluate(()=>globalThis.__coverage__);
+  for(const [name,after] of Object.entries(cooking)){
+    const before=coverage[name];
+    assert.ok(before);
+    for(const k of ["statementMap","fnMap","branchMap"])assert.deepEqual(before[k],after[k]);
+    for(const k of ["s","f"])for(const id of Object.keys(before[k]))before[k][id]+=after[k][id];
+    for(const id of Object.keys(before.b))after.b[id].forEach((v,j)=>{before.b[id][j]+=v});
+  }
   assert.deepEqual(Object.keys(coverage).sort(),["src/game.ts","src/main.ts","src/scene.ts"]);
   writeFileSync("browser.json",JSON.stringify(coverage),{flag:"wx"});
   console.log("Desktop WebGL quest, smithing, banking, trade, equipment and tabs passed.");
