@@ -15,7 +15,13 @@ try {
   assert.equal(await page.locator("#world canvas").evaluate(c=>Boolean(c.getContext("webgl2"))),true);
   assert.equal(await page.locator(".arcade").getAttribute("href"),"https://intrepion.github.io/");
   const click=s=>page.locator(s).click();
-  const act=id=>click('[data-node="'+id+'"]');
+  // Exercise native keyboard activation for navigation buttons, which does not rely on smooth scrolling.
+  const act=async id=>{
+    const button=page.locator('[data-node="'+id+'"]');
+    await button.waitFor({state:"visible"});
+    assert.equal(await button.isEnabled(),true);
+    await button.press("Enter");
+  };
   async function dialog(id){await act(id);await page.locator(".dialog").waitFor({state:"visible",timeout:30000});}
   async function log(pattern){await page.waitForFunction(p=>new RegExp(p).test(document.querySelector("#log-lines").textContent),pattern,{timeout:30000});}
   const esc=()=>page.keyboard.press("Escape");
