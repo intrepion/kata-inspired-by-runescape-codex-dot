@@ -56,7 +56,13 @@ async function main(){
  merge(input("browser.json"),keys);
  const totals={lines:{covered:0,total:0},branches:{covered:0,total:0}},files={};
  for(const [n,r] of Object.entries(built)){
-  const d=createFileCoverage(r).toSummary().data;files[n]={};
+  const coverage=createFileCoverage(r);
+  const d=coverage.toSummary().data;
+  const missingLines=Object.entries(coverage.getLineCoverage()).filter(([,hits])=>hits===0).map(([line])=>Number(line));
+  const firstMissingBranches=Object.entries(r.b).flatMap(([id,hits])=>hits.flatMap((hit,index)=>hit===0?[{
+   type:r.branchMap[id].type,line:r.branchMap[id].locations[index]?.start?.line??r.branchMap[id].loc.start.line,index
+  }]:[])).slice(0,20);
+  files[n]={missingLines,firstMissingBranches};
   for(const k of Object.keys(totals)){files[n][k]=d[k];totals[k].covered+=d[k].covered;totals[k].total+=d[k].total;}
  }
  console.log(JSON.stringify({checkout:cp.execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim(),unit:passed,scenarios:["real desktop WebGL render and quest/forge/bank/shop/equip","real fallback entry with deterministic DOM/storage boundaries"],files,totals},null,2));
