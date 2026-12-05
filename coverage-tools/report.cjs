@@ -28,37 +28,8 @@ async function main(){
  put("tests/game.test.js",read("tests/game.test.js"));
  put("tests/shop.test.js",read("coverage-tools/shop.test.js"));
  put("unit.mjs","import './tests/game.test.js';import './tests/shop.test.js';import fs from 'node:fs';process.on('exit',()=>fs.writeFileSync('unit.json',JSON.stringify(globalThis.__coverage__),{flag:'wx'}));");
- const unit=execute("unit.mjs",stage);const count=(label)=>Number(unit.match(new RegExp(`^ℹ ${label} (\\d+)const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),cp=require("node:child_process"),A=require("node:assert/strict"),{pathToFileURL}=require("node:url");
-const root=path.resolve(__dirname,"..");
-const pkg=require("node:module").createRequire(path.join(root,"package.json"));
-const {createInstrumenter}=require("istanbul-lib-instrument"),{createFileCoverage}=require("istanbul-lib-coverage");
-const keys=["src/game.ts","src/main.ts","src/scene.ts"],maps={},code={};
-const read=n=>fs.readFileSync(path.join(root,n),"utf8");
-function execute(file,cwd,ms=20000,args=[]){return cp.execFileSync(process.execPath,[...args,file],{cwd,encoding:"utf8",timeout:ms,maxBuffer:2*1024*1024});}
-async function main(){
- const prepare=process.argv.slice(2).join(" ")==="--prepare-only";
- A.ok(prepare||process.argv.length===2,"unsupported argument");
- const stage=fs.mkdtempSync(path.join(os.tmpdir(),"embervale-report-"));
- try{
- const put=(n,s)=>{const to=path.join(stage,n);fs.mkdirSync(path.dirname(to),{recursive:true});fs.writeFileSync(to,s,{flag:"wx"});};
- for(const n of keys){
-  const i=createInstrumenter({esModules:true,coverageGlobalScope:"globalThis",coverageGlobalScopeFunc:false,parserPlugins:["typescript"]});
-  code[n]=i.instrumentSync(read(n),n);
-  maps[n]=JSON.parse(JSON.stringify(i.lastFileCoverage()));
- }
- const {build}=await import(pathToFileURL(pkg.resolve("vite")).href);
- const seen=new Set();
- // The installed browser/site package is locked at the repo root. Build only into the scratch directory.
- await build({root,configFile:false,base:"./",publicDir:false,build:{outDir:path.join(stage,"dist"),emptyOutDir:false,
-  rollupOptions:{output:{manualChunks:{three:["three"]}}}},
-  plugins:[{name:"embervale-authored-counters",enforce:"pre",transform(_s,id){const k=path.relative(root,id).split(path.sep).join("/");if(code[k]){seen.add(k);return code[k];}return null;}}]});
- A.deepEqual([...seen].sort(),keys);
- put("package.json",'{"type":"module"}');
- put("src/game.ts",code["src/game.ts"]);
- put("tests/game.test.js",read("tests/game.test.js"));
- put("tests/shop.test.js",read("coverage-tools/shop.test.js"));
- put("unit.mjs","import './tests/game.test.js';import './tests/shop.test.js';import fs from 'node:fs';process.on('exit',()=>fs.writeFileSync('unit.json',JSON.stringify(globalThis.__coverage__),{flag:'wx'}));");
- const unit=execute("unit.mjs",stage);,"m"))?.[1]);
+ const unit=execute("unit.mjs",stage);
+ const count=(label)=>Number(unit.match(new RegExp("^ℹ "+label+" (\\d+)$","m"))?.[1]);
  const passed=count("pass"); A.equal(count("fail"),0); A.ok(Number.isInteger(passed)&&passed>=43); A.equal(count("tests"),passed);
  const fallback=execute(path.join(__dirname,"fallback.cjs"),stage,20000,["--experimental-vm-modules"]);
  A.match(fallback,/Fallback interaction checks passed/);
