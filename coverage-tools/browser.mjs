@@ -64,6 +64,14 @@ try {
   await click('[data-style="Defence"]');
   assert.equal(await page.locator('[data-style="Defence"]').evaluate(el=>el.classList.contains("active")),true);
   assert.deepEqual(errors,[]);
+  await act("fish1");
+  await log("You catch|You receive raw|Raw shrimps");
+  await page.locator('[data-item-id="raw"]').waitFor({state:"visible",timeout:30000});
+  await act("range");
+  await log("successfully cook some shrimps|accidentally burn the shrimps");
+  assert.ok(await page.locator('[data-item-id="shrimp"],[data-item-id="burnt"]').count());
+  await click("#stop");
+  assert.deepEqual(errors,[]);
   const coverage=await page.evaluate(()=>globalThis.__coverage__);
   assert.deepEqual(Object.keys(coverage).sort(),["src/game.ts","src/main.ts","src/scene.ts"]);
   writeFileSync("browser.json",JSON.stringify(coverage),{flag:"wx"});
