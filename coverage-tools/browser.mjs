@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { launch } from "./browser-harness.mjs";
 const app=await launch({width:1280,height:900});
-const {page,baseUrl,context,errors}=app;
+const {baseUrl,context,errors}=app;
+let {page}=app;
 page.setDefaultTimeout(12000);
 let phase="boot";
 try {
@@ -107,10 +108,16 @@ try {
     save.inventory.push({id:"raw",qty:1});
     return JSON.stringify(save);
   });
+  const earlierPage=page;
+  page=await context.newPage();
+  page.on("pageerror",error=>errors.push(error.message));
+  page.setDefaultTimeout(12000);
+  await page.clock.setFixedTime(new Date("2026-11-06T12:00:00Z"));
+  await earlierPage.close();
   await page.addInitScript(({origin,raw})=>{
     if(location.origin===origin)localStorage.setItem("embervale.save.v1",raw);
   },{origin:own,raw:cookedSave});
-  await page.reload({waitUntil:"domcontentloaded"});
+  await page.goto(baseUrl,{waitUntil:"domcontentloaded"});
   await page.getByRole("button",{name:/continue adventure/i}).waitFor();
   await click("#start");
   assert.equal(await page.locator('[data-item-id="raw"]').count(),1);
