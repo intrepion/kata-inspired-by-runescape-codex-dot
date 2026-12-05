@@ -41,3 +41,36 @@ test('a restored campfire lasts only within its saved tick window',()=>{
  assert.deepEqual([good.p.hp,good.p.energy,good.p.prayer],[10,0,0]);
  for(const until of [50,151]){s.fire.until=until;assert.equal(g.restore(JSON.stringify(s))?.fire,undefined);}
 });
+
+test('campfire respects action delay, missing food and expiry',()=>{
+ const s=g.createGame(7);
+ assert.ok(g.add(s,'logs'));
+ g.useItem(s,s.inventory.findIndex(v=>v.id==='logs'));
+ const fire=s.fire;assert.ok(fire);
+ s.action={id:'fire',wait:1};
+ g.tick(s);assert.equal(s.action?.wait,0);
+ g.tick(s);assert.equal(s.action,null);assert.match(s.logs.at(-1),/no raw shrimps/i);
+ assert.ok(g.add(s,'raw'));
+ s.tick=fire.until-1;s.action={id:'fire',wait:0};
+ g.tick(s);assert.equal(s.action,null);assert.equal(g.count(s,'raw'),1);
+ assert.match(s.logs.at(-1),/fire has burnt out/i);
+});
+test('oak fire needs a tinderbox and the required Firemaking level',()=>{
+ const s=g.createGame(7);assert.ok(g.add(s,'oak'));
+ const useOak=()=>g.useItem(s,s.inventory.findIndex(v=>v.id==='oak'));
+ assert.ok(g.remove(s,'tinderbox'));useOak();
+ assert.equal(s.fire,undefined);assert.equal(g.count(s,'oak'),1);
+ assert.ok(g.add(s,'tinderbox'));useOak();
+ assert.equal(s.fire,undefined);assert.match(s.logs.at(-1),/need Firemaking 15/i);
+ s.skills.Firemaking=g.XP[14];const starting=s.skills.Firemaking;useOak();
+ assert.ok(s.fire);assert.equal(g.count(s,'oak'),0);
+ assert.equal(s.skills.Firemaking,starting+60);
+});
+test('the furnace cannot consume ore or produce bronze without both ingredients',()=>{
+ for(const ore of ['copper','tin']){
+  const s=g.createGame(7);assert.ok(g.add(s,ore));
+  s.action={id:'furnace',wait:0};g.tick(s);
+  assert.equal(s.action,null);assert.equal(g.count(s,ore),1);
+  assert.equal(g.count(s,'bar'),0);assert.match(s.logs.at(-1),/needs 1 copper ore and 1 tin ore/i);
+ }
+});
