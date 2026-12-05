@@ -22,6 +22,9 @@ try {
   await click("#start");await dialog("guide");
   for(const id of ["forge","hearth","watch"]) await click('[data-quest="'+id+'"]');
   assert.equal(await page.locator('[data-quest="forge"]').textContent(),"Complete quest");
+  await click('[data-quest="forge"]');
+  assert.match(await page.locator(".dialog [role=status]").textContent(),/task is not finished yet/);
+  assert.equal(await page.locator('[data-quest="forge"]').textContent(),"Complete quest");
   await esc();await click("#run");
   await act("copper1");await log("You receive copper ore");
   assert.equal(await page.locator('[data-item-id="copper"]').count(),1);
@@ -35,7 +38,13 @@ try {
   await esc();await dialog("bank");await click('[data-deposit="axe"]');
   assert.equal(await page.locator('[data-item-id="axe"]').count(),0);
   await click('[data-withdraw="axe"]');assert.equal(await page.locator('[data-item-id="axe"]').count(),1);
-  await esc();await dialog("shop");await click('[data-buy="sword"]');await esc();await click('[data-item-id="sword"]');
+  await esc();await dialog("shop");
+  const carriedCoins=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("embervale.save.v1")).inventory.find(v=>v.id==="coins")?.qty??0);
+  const coinsBeforeSale=await carriedCoins();
+  await click('[data-sell="axe"]');
+  assert.equal(await page.locator('[data-item-id="axe"]').count(),0);
+  assert.ok(await carriedCoins()>coinsBeforeSale,"merchant pays for the spare tool");
+  await click('[data-buy="sword"]');await esc();await click('[data-item-id="sword"]');
   assert.equal(await page.locator("#weapon").textContent(),"Bronze sword");
   await click('[data-tab="skills"]');assert.match(await page.locator("#tab-body").textContent(),/Smithing/);
   await click('[data-tab="pack"]');assert.deepEqual(errors,[]);
@@ -110,6 +119,16 @@ try {
   assert.ok(await page.locator('[data-item-id="shrimp"],[data-item-id="burnt"]').count());
   assert.equal(await page.locator('[data-item-id="raw"]').count(),0);
   await click("#stop");
+  assert.deepEqual(errors,[]);
+  phase="confirmed local reset";
+  await click("#about");
+  await page.getByRole("dialog",{name:"Fidelity and credits"}).waitFor();
+  await click("#reset");
+  await click("#confirm-reset");
+  await page.locator("#overlay").waitFor({state:"hidden"});
+  assert.notEqual(await page.locator("#weapon").textContent(),"Bronze sword");
+  const restarted=await page.evaluate(()=>JSON.parse(localStorage.getItem("embervale.save.v1")));
+  assert.deepEqual(restarted.quests,{});
   assert.deepEqual(errors,[]);
   const cooking=await page.evaluate(()=>globalThis.__coverage__);
   for(const [name,after] of Object.entries(cooking)){
