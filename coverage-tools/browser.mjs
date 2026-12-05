@@ -3,6 +3,8 @@ import { writeFileSync } from "node:fs";
 import { launch } from "./browser-harness.mjs";
 const app=await launch({width:1280,height:900});
 const {page,baseUrl,context,errors}=app;
+page.setDefaultTimeout(12000);
+let phase="boot";
 try {
   const own=new URL(baseUrl).origin;
   await context.route("**/*",route=>new URL(route.request().url()).origin===own?route.continue():route.abort());
@@ -16,6 +18,7 @@ try {
   async function dialog(id){await act(id);await page.locator(".dialog").waitFor({state:"visible",timeout:30000});}
   async function log(pattern){await page.waitForFunction(p=>new RegExp(p).test(document.querySelector("#log-lines").textContent),pattern,{timeout:30000});}
   const esc=()=>page.keyboard.press("Escape");
+  phase="quest and gear";
   await click("#start");await dialog("guide");
   for(const id of ["forge","hearth","watch"]) await click('[data-quest="'+id+'"]');
   assert.equal(await page.locator('[data-quest="forge"]').textContent(),"Complete quest");
@@ -39,6 +42,7 @@ try {
   await click('[data-tab="quests"]');
   assert.match(await page.locator("#tab-body").textContent(), /forge|hearth|watch|quest/i);
   await click('[data-tab="pack"]');
+  phase="pause and focus";
   await esc();
   const pause=page.getByRole("dialog",{name:"Adventure paused"});
   await pause.waitFor();
@@ -57,6 +61,7 @@ try {
   await page.locator("#overlay").waitFor({state:"hidden"});
   await click("#about");
   await page.getByRole("dialog",{name:"Fidelity and credits"}).waitFor();
+  phase="reset cancellation";
   await click("#reset");
   const reset=page.getByRole("dialog",{name:"Reset adventure"});
   await reset.waitFor();
@@ -64,11 +69,14 @@ try {
   await click("#cancel-reset");
   await page.locator("#overlay").waitFor({state:"hidden"});
   assert.equal(await page.locator("#weapon").textContent(),"Bronze sword","cancel keeps equipment");
+  phase="header guide";
   await click("#help-top");
   await page.getByRole("dialog",{name:"Field guide"}).waitFor();
   await esc();
+  phase="sound toggle";
   await click("#sound");assert.equal(await page.locator("#sound").textContent(),"Sound on");
   await click("#sound");assert.equal(await page.locator("#sound").textContent(),"Sound off");
+  phase="run toggle and camera";
   const beforeRun=await page.locator("#run").textContent();
   await page.keyboard.press("r");
   assert.notEqual((await page.locator("#run").textContent()).split(" · ")[0],beforeRun.split(" · ")[0]);
@@ -80,6 +88,7 @@ try {
   assert.equal(await page.locator('[data-style="Defence"]').evaluate(el=>el.classList.contains("active")),true);
   assert.deepEqual(errors,[]);
   // Restore a real app save beside the range to avoid a long walk in the earlier scenario.
+  phase="saved range cooking";
   const coverage=await page.evaluate(()=>globalThis.__coverage__);
   const cookedSave=await page.evaluate(()=>{
     const key="embervale.save.v1";
@@ -113,4 +122,7 @@ try {
   assert.deepEqual(Object.keys(coverage).sort(),["src/game.ts","src/main.ts","src/scene.ts"]);
   writeFileSync("browser.json",JSON.stringify(coverage),{flag:"wx"});
   console.log("Desktop WebGL quest, smithing, banking, trade, equipment and tabs passed.");
+} catch(error) {
+  console.error(`Embervale coverage phase failed: ${phase}`);
+  throw error;
 } finally {await app.close();}
