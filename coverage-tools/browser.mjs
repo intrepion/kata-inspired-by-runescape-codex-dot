@@ -66,15 +66,21 @@ try {
   assert.deepEqual(errors,[]);
   // Restore a real app save beside the range to avoid a long walk in the earlier scenario.
   const coverage=await page.evaluate(()=>globalThis.__coverage__);
-  await page.evaluate(()=>{
+  const cookedSave=await page.evaluate(()=>{
     const key="embervale.save.v1";
     const save=JSON.parse(localStorage.getItem(key));
+    if(!save)throw Error("Expected a valid saved adventure");
     save.p.x=18;save.p.y=16;
     save.inventory.push({id:"raw",qty:1});
-    localStorage.setItem(key,JSON.stringify(save));
+    return JSON.stringify(save);
   });
+  await page.addInitScript(({origin,raw})=>{
+    if(location.origin===origin)localStorage.setItem("embervale.save.v1",raw);
+  },{origin:own,raw:cookedSave});
   await page.reload({waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:/continue adventure/i}).waitFor();
   await click("#start");
+  assert.equal(await page.locator('[data-item-id="raw"]').count(),1);
   await act("range");
   await log("successfully cook some shrimps|accidentally burn the shrimps");
   assert.ok(await page.locator('[data-item-id="shrimp"],[data-item-id="burnt"]').count());
