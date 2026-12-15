@@ -578,3 +578,163 @@ test("prototype property names cannot become item IDs through add, trade, or res
     }
   }
 });
+
+test("blocked destinations and unknown entries leave movement and inventory unchanged", () => {
+  const s = fresh();
+  assert.equal(g.walk(s, 26, 3), false);
+  assert.match(s.logs.at(-1), /cannot reach/);
+  assert.equal(g.interact(s, "unlisted oak"), false);
+  g.useItem(s, 100);
+  g.takeLoot(s);
+  assert.equal(s.loot, undefined);
+  assert.deepEqual(s.path, []);
+  assert.equal(s.action, null);
+  assert.equal(g.count(s, "coins"), 25);
+});
+
+test("tools and crafting resources show different instructions; eating delays combat", () => {
+  const s = fresh();
+  g.useItem(s, item(s, "axe"));
+  assert.match(s.logs.at(-1), /carry this tool/);
+  g.add(s, "copper");
+  g.useItem(s, item(s, "copper"));
+  assert.match(s.logs.at(-1), /right workshop/);
+  assert.equal(g.count(s, "copper"), 1);
+  g.add(s, "shield");
+  g.useItem(s, item(s, "shield"));
+  assert.equal(s.equipment.shield, "shield");
+  assert.equal(g.count(s, "shield"), 0);
+  s.p.hp = 5;
+  s.action = { id: "rat1", wait: 1 };
+  g.add(s, "shrimp");
+  g.useItem(s, item(s, "shrimp"));
+  assert.equal(s.p.hp, 8);
+  assert.equal(s.action.wait, 3);
+  g.tick(s);
+  assert.equal(s.action.wait, 2);
+});
+
+test("arriving at facilities opens dialogues, restores prayer, and cooks at the range", () => {
+  const s = fresh();
+  for (const [id, dialog] of [["guide", "npc"], ["bank", "bank"], ["shop", "shop"]]) {
+    act(s, id);
+    assert.equal(s.dialog, dialog);
+    assert.equal(s.action, null);
+    g.stop(s);
+  }
+  g.depositAll(s);
+  assert.equal(g.count(s, "coins"), 25, "deposit needs an open bank dialogue");
+  s.p.prayer = 0;
+  s.skills.Prayer = g.XP[3];
+  act(s, "altar");
+  assert.equal(s.p.prayer, g.level(s.skills.Prayer));
+  assert.equal(s.action, null);
+  s.skills.Cooking = g.XP[98];
+  g.add(s, "raw");
+  act(s, "range");
+  assert.equal(g.count(s, "shrimp"), 1);
+  assert.equal(g.count(s, "raw"), 0);
+  assert.equal(s.action.wait, 3);
+});
+
+test("gathering rolls above the success threshold do not grant items and full inventory prevents mined XP", () => {
+  const s = fresh();
+  for (const [id, resource, skill, threshold] of [
+    ["tree1", "logs", "Woodcutting", .65],
+    ["copper1", "copper", "Mining", .8],
+    ["fish1", "raw", "Fishing", .7],
+  ]) {
+    s.seed = seedFor(r => g.random(r) >= threshold);
+    const before = s.skills[skill];
+    act(s, id);
+    assert.equal(g.count(s, resource), 0);
+    assert.equal(s.skills[skill], before);
+  }
+  g.add(s, "logs", 28 - s.inventory.length);
+  s.seed = seedFor(r => g.random(r) < .8);
+  const before = s.skills.Mining;
+  act(s, "copper1");
+  assert.equal(g.count(s, "copper"), 0);
+  assert.equal(s.skills.Mining, before);
+  assert.equal(s.action, null);
+  assert.match(s.logs.at(-1), /backpack is full/i);
+});
+
+test("restoring a sparse older save keeps a valid fire and defaults display data", () => {
+  const s = fresh(0);
+  const r = fresh(123456789);
+  assert.equal(g.random(s), g.random(r));
+  delete s.logs;
+  delete s.savedAt;
+  delete s.p.hp;
+  delete s.p.energy;
+  delete s.p.prayer;
+  s.fire = {x:s.p.x,y:s.p.y,until:s.tick+10};
+  const restored = g.restore(JSON.stringify(s));
+  assert.deepEqual(restored.logs, []);
+  assert.deepEqual(restored.fire, s.fire);
+  assert.equal(restored.savedAt, null);
+  assert.deepEqual([restored.p.hp,restored.p.energy,restored.p.prayer],[10,0,0]);
+});
+
+test("queued actions wait without harvesting and stop if their resource has depleted", () => {
+  const s = fresh();
+  const ore = g.NODES.find(n => n.id === "copper1");
+  s.p.x = ore.x - 1;
+  s.p.y = ore.y;
+  assert.equal(g.interact(s, ore.id), true);
+  s.action.wait = 2;
+  g.tick(s);
+  assert.equal(s.action.wait, 1);
+  assert.equal(g.count(s, "copper"), 0);
+  s.nodes[ore.id].respawn = s.tick + 20;
+  g.tick(s);g.tick(s);
+  assert.equal(s.action, null);
+  assert.equal(g.count(s, "copper"), 0);
+  assert.equal(g.interact(s, ore.id), false);
+  assert.match(s.logs.at(-1), /replenishing/);
+});
+
+test("hitpoints level-up increases both capacity and current HP", () => {
+  const s = fresh();
+  s.skills.Hitpoints = g.XP[10] - 1;
+  s.p.hp = 4;
+  g.gain(s, "Hitpoints", 1);
+  assert.equal(g.level(s.skills.Hitpoints), 11);
+  assert.equal(s.p.hp, 5);
+  assert.match(s.logs.at(-1), /Hitpoints level 11/);
+});
+
+test("combat misses do not award XP and a defensive stance can block retaliation", () => {
+  const seed = seedFor(r => g.random(r) > .8 && g.random(r) > .8);
+  const s = fresh(seed);
+  s.style = "Defence";
+  g.add(s, "shield");g.useItem(s, item(s, "shield"));
+  act(s, "goblin1");
+  assert.equal(s.nodes.goblin1.hp, 12);
+  assert.equal(s.skills.Defence, 0);
+  assert.equal(s.p.hp, 10);
+  assert.deepEqual(s.events.map(e => [e.kind,e.text]), [["hit","0"],["hurt","0"]]);
+});
+
+test("aggressive hits award Strength experience without changing Attack", () => {
+  const s = fresh(45);
+  s.style = "Strength";
+  s.skills.Strength = g.XP[98] - 20;
+  s.skills.Attack = g.XP[98];
+  const before = {...s.skills};
+  act(s, "rat1");
+  assert.ok(s.skills.Strength > before.Strength);
+  assert.equal(s.skills.Attack, before.Attack);
+  assert.ok(s.skills.Hitpoints > before.Hitpoints);
+});
+
+test("obsolete queued node IDs are dropped before they can advance a gather", () => {
+  const s = fresh();
+  s.action = { id: "retired-tree-fixture", wait: 0 };
+  const before = g.save(s);
+  g.tick(s);
+  assert.equal(s.action, null);
+  assert.deepEqual(s.inventory, JSON.parse(before).inventory);
+  assert.equal(s.skills.Woodcutting, 0);
+});
